@@ -105,12 +105,30 @@ export function createBaileysGateway({
     }
   }
 
-  function collectIdentity() {
+  async function resolveOwnLid() {
+    const mapping = sock?.signalRepository?.lidMapping;
+    const phone = jidUser(sock?.user?.id ?? user?.id ?? '');
+    if (!mapping?.getLIDForPN || !phone) return null;
+    try {
+      const lid = await mapping.getLIDForPN(phone + '@s.whatsapp.net');
+      return lid ? String(lid) : null;
+    } catch (err) {
+      logger?.debug?.('não consegui resolver LID próprio', { error: err?.message ?? err });
+      return null;
+    }
+  }
+
+  async function collectIdentity() {
     const id = sock?.user?.id ?? user?.id ?? null;
     const selfJids = new Set([...ownedJids]);
     if (id) selfJids.add(String(id));
     if (user?.lid) selfJids.add(String(user.lid));
     if (user?.id) selfJids.add(String(user.id));
+    const ownLid = await resolveOwnLid();
+    if (ownLid) {
+      rememberOwnJid(ownLid);
+      selfJids.add(ownLid);
+    }
     // "5521979880921:12@s.whatsapp.net" -> também aceita "5521979880921@s.whatsapp.net"
     for (const jid of [...selfJids]) {
       selfJids.add(jid.replace(/:\d+@/, '@'));
@@ -209,6 +227,25 @@ export function createBaileysGateway({
     });
   }
 
+  const pnCache = new Map();
+
+  async function resolvePn(jid) {
+    if (!jid) return jid ?? null;
+    if (!String(jid).endsWith('@lid')) return String(jid);
+    if (pnCache.has(String(jid))) return pnCache.get(String(jid));
+    const mapping = sock?.signalRepository?.lidMapping;
+    if (!mapping?.getPNForLID) return null;
+    try {
+      const pn = await mapping.getPNForLID(String(jid));
+      const value = pn ? String(pn) : null;
+      if (value) pnCache.set(String(jid), value);
+      return value;
+    } catch (err) {
+      logger?.debug?.('não consegui resolver LID para PN', { error: err?.message ?? err });
+      return null;
+    }
+  }
+
   async function handleUpsert(event) {
     if (!event || event.type !== 'notify') return;
     for (const raw of event.messages ?? []) {
@@ -221,7 +258,7 @@ export function createBaileysGateway({
       }
       if (key.remoteJidAlt) rememberOwnJid(key.remoteJidAlt);
       const isGroup = remoteJid === groupJid;
-      const isPrivateP2P = remoteJid.endsWith('@s.whatsapp.net');
+      const isPrivateP2P = remoteJid.endsWith('@s.whatsapp.net') || remoteJid.endsWith('@lid');
       if (!isGroup && !isPrivateP2P) {
         recordActivity({ chat: remoteJid.endsWith('@g.us') ? 'outro-grupo' : 'outro', reason: 'other-chat', jid: remoteJid });
         continue;
@@ -233,6 +270,13 @@ export function createBaileysGateway({
       const message = toIncomingMessage(raw);
       if (isPrivateP2P && message.authorId && message.authorId.endsWith('@s.whatsapp.net')) {
         rememberOwnJid(message.authorId);
+      }
+      // Mensagens modernas chegam com @lid no lugar do telefone. Resolvemos para
+      // o PN quando possível, senão o bot não reconhece nem o grupo nem o dono.
+      message.chatPn = await resolvePn(remoteJid);
+      message.authorPn = await resolvePn(message.authorId);
+      if (message.chatPn && message.chatPn.endsWith('@s.whatsapp.net') && message.chatPn === message.chatJid) {
+        // nada
       }
       let result = null;
       if (onIncoming) result = await onIncoming(message, raw);
@@ -371,7 +415,7 @@ export function createBaileysGateway({
       return meta?.participants ?? [];
     },
 
-    identity() {
+    async identity() {
       return collectIdentity();
     },
 

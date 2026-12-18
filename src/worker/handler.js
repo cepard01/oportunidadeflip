@@ -58,8 +58,10 @@ export function createMessageHandler({
 
   function isOwnerSender(message, isPrivate) {
     if (!ownerJid) return false;
-    if (isPrivate) return jidUser(message.chatJid) === jidUser(ownerJid);
-    return jidUser(message.authorId) === jidUser(ownerJid) || jidUser(message.chatJid) === jidUser(ownerJid);
+    const owner = jidUser(ownerJid);
+    const ids = [message.chatJid, message.chatPn, message.authorId, message.authorPn].filter(Boolean).map(jidUser);
+    if (isPrivate) return ids.includes(owner);
+    return ids.includes(owner);
   }
 
   async function safeSend(jid, text) {
@@ -320,7 +322,8 @@ export function createMessageHandler({
 
     const chatJid = message.chatJid ?? null;
     const isGroup = chatJid === groupJid;
-    const isPrivate = !isGroup && chatJid && chatJid.endsWith('@s.whatsapp.net');
+    // Em conversas novas o WhatsApp usa @lid; o gateway tenta resolver para o PN.
+    const isPrivate = !isGroup && Boolean(chatJid) && (String(chatJid).endsWith('@s.whatsapp.net') || String(chatJid).endsWith('@lid'));
     if (!isGroup && !isPrivate) return { action: 'ignored', reason: 'other-chat' };
 
     const text = typeof message.text === 'string' ? message.text : '';
