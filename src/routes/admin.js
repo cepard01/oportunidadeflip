@@ -6,7 +6,7 @@ import { extractBearer, matchesAnyToken } from '../auth.js';
  * Autenticação: Bearer <ADMIN_TOKEN> (env). Sem ADMIN_TOKEN, respondem 503.
  * Aqui (e só aqui) aparecem detalhes internos: chats, remetentes, estado do canal.
  */
-export function createAdminRouter({ config, inbox, offers, events, gateway, logger, startedAt = Date.now() }) {
+export function createAdminRouter({ config, inbox, offers, events, apiKeysRepo = null, gateway, logger, startedAt = Date.now() }) {
   const router = Router();
   const adminToken = config.auth.adminToken;
 
@@ -76,6 +76,23 @@ export function createAdminRouter({ config, inbox, offers, events, gateway, logg
 
   router.get('/ofertas', (req, res) => {
     res.status(200).json({ ok: true, items: offers.list({ limit: req.query.limit }) });
+  });
+
+  // Geração de chave de API do Muse sem Shell (Render Free).
+  router.post('/apikey', (req, res) => {
+    const name = (req.body?.name ?? 'muse').toString().trim() || 'muse';
+    try {
+      const created = apiKeysRepo.create(name);
+      res.status(200).json({ ok: true, id: created.id, name: created.name, key: created.key, created_at: created.created_at });
+    } catch (err) {
+      logger?.warn?.('falha ao criar chave de API', { error: err?.message ?? err });
+      res.status(500).json({ ok: false, error: 'create_failed', message: err?.message ?? String(err) });
+    }
+  });
+
+  router.get('/apikey', (req, res) => {
+    const rows = apiKeysRepo.list();
+    res.status(200).json({ ok: true, items: rows });
   });
 
   router.get('/eventos', (req, res) => {

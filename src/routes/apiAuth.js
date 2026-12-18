@@ -23,7 +23,10 @@ export function createApiAuth({ config, apiKeysRepo, logger = null }) {
       return;
     }
 
-    const token = extractBearer(req);
+    // Aceita a chave por header (padrão) ou por query (?key=), para clientes
+    // que não conseguem enviar Authorization (ex.: alguns conectores MCP).
+    let token = extractBearer(req);
+    if (!token && typeof req.query?.key === 'string' && req.query.key) token = req.query.key;
     if (!token) {
       res.status(401).json({ ok: false, error: 'unauthorized', message: 'Informe Authorization: Bearer <chave>' });
       return;
