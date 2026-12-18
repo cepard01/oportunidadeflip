@@ -1,3 +1,4 @@
+import net from 'node:net';
 import pg from 'pg';
 
 const { Pool } = pg;
@@ -12,7 +13,19 @@ const { Pool } = pg;
  * Variáveis de ambiente:
  *   SUPABASE_DB_URL (ou DATABASE_URL)  postgres://... (use a URL do pooler do Supabase)
  *   SUPABASE_DB_SSL                    "false" desliga o SSL (padrão: ligado fora de localhost)
+ *
+ * Dica: em redes sem IPv6 (Render Free) use a URL do pooler do Supabase
+ * (Session pooler). O socket abaixo força IPv4 quando o host tem registro A,
+ * mas o endpoint de conexão direta do Supabase só responde em IPv6.
  */
+
+/** Socket TCP que tenta IPv4 primeiro (algumas redes não têm rota IPv6). */
+function createIpv4Socket() {
+  const socket = new net.Socket();
+  const connect = socket.connect.bind(socket);
+  socket.connect = (port, host, ...rest) => connect({ port, host, family: 4 }, ...rest);
+  return socket;
+}
 export function createSupabasePool({ connectionString, ssl, logger } = {}) {
   if (!connectionString) throw new Error('connectionString é obrigatório para o pool do Supabase');
 
@@ -26,6 +39,8 @@ export function createSupabasePool({ connectionString, ssl, logger } = {}) {
   const pool = new Pool({
     connectionString,
     ssl: sslOption,
+    // `pg` chama esta fábrica e depois `stream.connect(porta, host)`.
+    stream: () => createIpv4Socket(),
     max: 5,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,
