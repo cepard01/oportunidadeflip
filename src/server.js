@@ -14,7 +14,7 @@ import { createBaileysGateway } from './baileys/waGateway.js';
 import { startWatchdog } from './baileys/watchdog.js';
 import { createMessageHandler } from './worker/handler.js';
 import { createEventService, createEventDispatcher } from './worker/events.js';
-import { createSupabasePool, ensureSupabaseSchema } from './db/supabase.js';
+import { createSupabasePool, ensureSupabaseSchema, describeDatabaseUrl, connectionHint } from './db/supabase.js';
 import { createPgBlobStore } from './db/pgBlobStore.js';
 import { restoreDatabase, snapshotDatabase, startSnapshotLoop } from './db/appState.js';
 
@@ -38,9 +38,18 @@ async function main() {
     : null;
   let blobStore = null;
   if (supabasePool) {
-    await ensureSupabaseSchema(supabasePool);
-    blobStore = createPgBlobStore(supabasePool);
-    await restoreDatabase({ blobStore, databasePath: config.databasePath, logger });
+    logger.info('conectando ao Supabase', { host: describeDatabaseUrl(config.supabase.dbUrl) });
+    try {
+      await ensureSupabaseSchema(supabasePool);
+      blobStore = createPgBlobStore(supabasePool);
+      await restoreDatabase({ blobStore, databasePath: config.databasePath, logger });
+    } catch (err) {
+      const hint = connectionHint(err);
+      logger.error('falha ao conectar no Supabase', { error: err?.message ?? err, code: err?.code, hint });
+      if (hint) console.error(`\n[Supabase] ${hint}\n`);
+      await supabasePool.end().catch(() => {});
+      process.exit(1);
+    }
     logger.info('Supabase configurado: sessão e banco serão persistidos no Postgres');
   } else {
     logger.warn('SUPABASE_DB_URL ausente: usando disco local (no Render Free os dados somem a cada deploy)');

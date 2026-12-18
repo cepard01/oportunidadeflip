@@ -1,3 +1,4 @@
+import dns from 'node:dns';
 import net from 'node:net';
 import pg from 'pg';
 
@@ -15,15 +16,27 @@ const { Pool } = pg;
  *   SUPABASE_DB_SSL                    "false" desliga o SSL (padrão: ligado fora de localhost)
  *
  * Dica: em redes sem IPv6 (Render Free) use a URL do pooler do Supabase
- * (Session pooler). O socket abaixo força IPv4 quando o host tem registro A,
- * mas o endpoint de conexão direta do Supabase só responde em IPv6.
+ * (Session pooler). O socket abaixo prefere IPv4 quando o host tem registro A,
+ * mas o endpoint de conexão direta do Supabase costuma responder só em IPv6.
  */
 
-/** Socket TCP que tenta IPv4 primeiro (algumas redes não têm rota IPv6). */
-function createIpv4Socket() {
+/**
+ * Socket TCP que prefere IPv4 quando o host tem os dois registros.
+ * Em redes sem rota IPv6 (Render Free) conectar no AAAA dá ENETUNREACH;
+ * em hosts só-IPv6 (conexão direta do Supabase) ainda usamos o AAAA.
+ */
+function createPreferIpv4Socket() {
   const socket = new net.Socket();
   const connect = socket.connect.bind(socket);
-  socket.connect = (port, host, ...rest) => connect({ port, host, family: 4 }, ...rest);
+  socket.connect = (port, host, ...rest) => {
+    if (typeof port === 'object' || !host || net.isIP(host)) return connect(port, host, ...rest);
+    dns.lookup(host, { all: true }, (err, addresses) => {
+      if (err) return socket.destroy(err);
+      const chosen = addresses.find((entry) => entry.family === 4) ?? addresses[0];
+      connect(port, chosen.address, ...rest);
+    });
+    return socket;
+  };
   return socket;
 }
 export function createSupabasePool({ connectionString, ssl, logger } = {}) {
@@ -40,7 +53,7 @@ export function createSupabasePool({ connectionString, ssl, logger } = {}) {
     connectionString,
     ssl: sslOption,
     // `pg` chama esta fábrica e depois `stream.connect(porta, host)`.
-    stream: () => createIpv4Socket(),
+    stream: () => createPreferIpv4Socket(),
     max: 5,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,
@@ -52,6 +65,35 @@ export function createSupabasePool({ connectionString, ssl, logger } = {}) {
   });
 
   return pool;
+}
+
+/** Mostra só o host/porta da URL do banco (sem usuário/senha). */
+export function describeDatabaseUrl(connectionString) {
+  try {
+    const url = new URL(connectionString);
+    return `${url.hostname}:${url.port || 5432}`;
+  } catch {
+    return 'host desconhecido';
+  }
+}
+
+/**
+ * Dica de diagnóstico para falhas de conexão comuns.
+ */
+export function connectionHint(err) {
+  if (err?.code === 'ENETUNREACH' || err?.code === 'EHOSTUNREACH') {
+    return 'A rede do Render Free não tem rota IPv6. Use a URL do pooler do Supabase (Session pooler, porta 5432), em Database > Connection string.';
+  }
+  if (err?.code === 'ENOTFOUND') {
+    return 'Host do banco não encontrado: confira a SUPABASE_DB_URL.';
+  }
+  if (err?.code === '28P01' || /password authentication failed/i.test(err?.message ?? '')) {
+    return 'Senha do banco recusada: confira a senha na SUPABASE_DB_URL.';
+  }
+  if (err?.code === 'ECONNREFUSED') {
+    return 'Conexão recusada: confira host/porta e se o banco aceita conexões externas.';
+  }
+  return null;
 }
 
 const SCHEMA = [
