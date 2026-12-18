@@ -59,9 +59,16 @@ export function createBaileysGateway({
   let reconnectCount = 0;
   let lastPairRequestAt = 0;
   let pairingCode = null;
+  let pairRequestedOnce = false;
   let isRegistered = () => Boolean(sock?.authState?.creds?.registered);
   const groupCache = new Map();
   const ownedJids = new Set();
+  const recentActivity = [];
+
+  function recordActivity(entry) {
+    recentActivity.push({ at: new Date().toISOString(), ...entry });
+    if (recentActivity.length > 30) recentActivity.shift();
+  }
 
   function touch() {
     lastEventAt = new Date().toISOString();
@@ -114,14 +121,14 @@ export function createBaileysGateway({
     if (update?.qr) {
       qr = update.qr;
       setState('qr');
-      if (config.whatsapp.pairPhone && !isRegistered()) {
-        // Pareamento por código: solicita o código de 8 dígitos automaticamente
-        // (útil quando não há Shell, ex.: Render Free).
-        if (Date.now() - lastPairRequestAt > 20_000) {
-          requestPairingCode(config.whatsapp.pairPhone).catch((err) => {
-            logger?.warn?.('falha ao pedir código de pareamento', { error: err?.message ?? err });
-          });
-        }
+      if (config.whatsapp.pairPhone && !isRegistered() && !pairRequestedOnce) {
+        // Pede o código UMA vez: cada novo pedido invalida o código anterior,
+        // então regenerar a cada QR faz o código digitado já estar expirado.
+        pairRequestedOnce = true;
+        requestPairingCode(config.whatsapp.pairPhone).catch((err) => {
+          pairRequestedOnce = false;
+          logger?.warn?.('falha ao pedir código de pareamento', { error: err?.message ?? err });
+        });
       } else {
         logger?.warn?.('QR code gerado — escaneie em WhatsApp > Aparelhos conectados para parear o bot');
       }
@@ -187,17 +194,35 @@ export function createBaileysGateway({
       const key = raw?.key ?? {};
       const remoteJid = key.remoteJid ?? null;
       if (!remoteJid) continue;
-      if (key.fromMe === true) continue;
+      if (key.fromMe === true) {
+        recordActivity({ chat: 'own', reason: 'fromMe' });
+        continue;
+      }
       if (key.remoteJidAlt) rememberOwnJid(key.remoteJidAlt);
       const isGroup = remoteJid === groupJid;
       const isPrivateP2P = remoteJid.endsWith('@s.whatsapp.net');
-      if (!isGroup && !isPrivateP2P) continue;
-      if (isIgnorableMessage(raw?.message)) continue;
+      if (!isGroup && !isPrivateP2P) {
+        recordActivity({ chat: remoteJid.endsWith('@g.us') ? 'outro-grupo' : 'outro', reason: 'other-chat', jid: remoteJid });
+        continue;
+      }
+      if (isIgnorableMessage(raw?.message)) {
+        recordActivity({ chat: isGroup ? 'grupo' : 'privado', reason: 'ignorable' });
+        continue;
+      }
       const message = toIncomingMessage(raw);
       if (isPrivateP2P && message.authorId && message.authorId.endsWith('@s.whatsapp.net')) {
         rememberOwnJid(message.authorId);
       }
-      if (onIncoming) await onIncoming(message, raw);
+      let result = null;
+      if (onIncoming) result = await onIncoming(message, raw);
+      recordActivity({
+        chat: isGroup ? 'grupo' : 'privado',
+        text: String(message.text ?? '').slice(0, 60),
+        mentioned: (message.mentionedJid ?? []).length,
+        action: result?.action ?? null,
+        reason: result?.reason ?? null,
+        command: result?.command ?? null,
+      });
     }
   }
 
@@ -339,6 +364,7 @@ export function createBaileysGateway({
         lastError,
         lastEventAt,
         reconnects: reconnectCount,
+        recentActivity: [...recentActivity],
       };
     },
 
