@@ -5,19 +5,40 @@ import makeWASocket, {
   useSqliteAuthState,
 } from 'baileys';
 import pino from 'pino';
+import { createAuthState } from './authState.js';
+import { createPgAuthStore } from '../db/pgAuthStore.js';
 
 /**
  * Fábrica padrão do socket Baileys. Em testes é substituída por um stub.
  *
+ * Persistência da sessão:
+ *  - com `supabasePool` (ou `authStore`), credenciais e chaves vão para o
+ *    Postgres do Supabase (escrita direta) — a sessão sobrevive a deploys;
+ *  - sem ele, usa o SQLite local em `authDbPath` (desenvolvimento/testes).
+ *
  * @param {object} options
- * @param {string} options.authDbPath  caminho do SQLite de sessão (auth state)
- * @param {object} [options.logger]    logger pino-compatible; padrão: pino silencioso
+ * @param {string} [options.authDbPath]   caminho do SQLite de sessão (fallback local)
+ * @param {object} [options.supabasePool] pool `pg` para persistir a sessão
+ * @param {object} [options.authStore]    store de auth alternativo (testes)
+ * @param {object} [options.logger]       logger pino-compatible; padrão: pino silencioso
  * @param {object} [options.socketOptions] opções extras para makeWASocket
  */
-export async function createBaileysSocket({ authDbPath, logger, socketOptions = {} }) {
+export async function createBaileysSocket({ authDbPath, supabasePool, authStore, logger, socketOptions = {} }) {
   const pinoLogger = logger ?? pino({ level: process.env.BAILEYS_LOG_LEVEL ?? 'silent' });
 
-  const { state, saveCreds, close: closeAuth } = await useSqliteAuthState({ dbPath: authDbPath });
+  let state;
+  let saveCreds;
+  let closeAuth = async () => {};
+
+  if (authStore || supabasePool) {
+    const store = authStore ?? createPgAuthStore(supabasePool);
+    ({ state, saveCreds } = await createAuthState(store, { logger: pinoLogger }));
+  } else {
+    const sqlite = await useSqliteAuthState({ dbPath: authDbPath });
+    state = sqlite.state;
+    saveCreds = sqlite.saveCreds;
+    closeAuth = sqlite.close;
+  }
 
   let version;
   try {

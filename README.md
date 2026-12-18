@@ -82,8 +82,10 @@ Copie `.env.example` para `.env` e preencha. Nunca commite `.env`.
 | Variável | Descrição |
 |---|---|
 | `PORT`, `HOST` | porta/host do servidor (Render define `PORT`). |
-| `DATABASE_PATH` | SQLite do sistema. Render: `/var/data/oportunidadeflip.db`. |
-| `WHATSAPP_AUTH_PATH` | SQLite da sessão Baileys. Render: `/var/data/baileys-auth.db`. **Trate como senha da conta.** |
+| `SUPABASE_DB_URL` | Postgres do Supabase (use a URL do pooler). Persiste a sessão do WhatsApp e o banco da aplicação no plano Free do Render. |
+| `DB_SNAPSHOT_INTERVAL_MS` | intervalo dos snapshots do SQLite da aplicação para o Supabase (padrão `30000`). |
+| `DATABASE_PATH` | SQLite do sistema (efêmero no Render Free; restaurado do Supabase no boot). |
+| `WHATSAPP_AUTH_PATH` | SQLite da sessão Baileys, usado só sem `SUPABASE_DB_URL`. **Trate como senha da conta.** |
 | `WHATSAPP_ENABLED` | `false` para subir só a API (sem conectar às mensagens). |
 | `WHATSAPP_GROUP_JID` | grupo monitorado (padrão `120363415959856970@g.us`). |
 | `OWNER_NUMBER` | número do dono que pode usar o bot no privado (padrão `5521990942808`). |
@@ -104,7 +106,7 @@ cp .env.example .env         # preencha as chaves
 npm run pair -- 5521999999999   # código de 8 dígitos (WhatsApp > Aparelhos conectados > Vincular com código)
 npm run dev                     # sobe servidor + conexão (QR também aparece no log sem sessão)
 npm run apikey create muse       # gera a chave do Muse (guarde o token)
-npm test                        # 48 testes
+npm test                        # 72 testes
 ```
 
 Sem `pair`: rode `npm run dev` e escaneie o QR que aparece no log.
@@ -123,8 +125,18 @@ Sem `pair`: rode `npm run dev` e escaneie o QR que aparece no log.
 - O privado do bot funciona apenas para `OWNER_NUMBER`.
 - O texto de pedidos é tratado como conteúdo de usuário (a heurística `spoof.js` marca possíveis prompt injections como defesa em profundidade).
 
-## Deploy no Render
+## Deploy no Render (plano Free) com Supabase
 
-`render.yaml` já descreve o Web Service (`npm ci` / `npm start`, health check `/health`, plano `starter` com disco persistente em `/var/data` para banco e sessão). Defina os segredos (`MCP_API_KEY`, `WEBHOOK_TOKEN`, `ADMIN_TOKEN`, ...) no painel do Render. O plano gratuito não tem disco persistente: a sessão e o banco se perderiam a cada deploy.
+O plano Free do Render não tem disco persistente. Para a sessão do WhatsApp e os dados sobreviverem a deploys, a persistência fica no **Supabase** (Postgres):
+
+1. Crie um projeto em [supabase.com](https://supabase.com) (plano Free).
+2. Copie a **connection string** do pooler (Database → Connection string → Session pooler, porta `5432`) e defina `SUPABASE_DB_URL` no Render.
+3. Suba o Web Service (`render.yaml` já está no plano `free`): Build `npm ci`, Start `npm start`, Health check `/health`.
+4. Defina os segredos: `SUPABASE_DB_URL`, `MCP_API_KEY`, `WEBHOOK_TOKEN`, `ADMIN_TOKEN` (e `EVENT_WEBHOOK_*` se usar).
+5. No primeiro boot, rode `npm run pair -- 5521979880921` no Shell do Render (ou escaneie o QR do log). O pareamento é gravado no Supabase e **não se perde** nos próximos deploys.
+
+Como funciona: as credenciais e chaves do Baileys são gravadas direto no Postgres (`wa_auth_creds`, `wa_auth_keys`); o SQLite da aplicação é enviado ao Supabase a cada 30 s e no shutdown, e restaurado no boot (`app_state`). As tabelas são criadas automaticamente.
+
+Se preferir o plano `starter` com disco, basta mantermos `DATABASE_PATH`/`WHATSAPP_AUTH_PATH` em `/var/data` e omitir `SUPABASE_DB_URL`.
 
 Observação: o **Baileys é não oficial** e o uso pode levar ao banimento do número; use um número dedicado ao bot.

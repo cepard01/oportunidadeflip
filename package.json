@@ -17,9 +17,11 @@
   "dependencies": {
     "baileys": "^7.2.4",
     "express": "^5.1.0",
+    "pg": "^8.23.1",
     "pino": "^9.6.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "supertest": "^7.3.2"
   }
 }

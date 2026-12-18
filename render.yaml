@@ -1,11 +1,14 @@
-# Blueprint do Render para o projeto oportunidadeflip.
+# Blueprint do Render para o projeto oportunidadeflip (plano Free).
 # Importe em https://dashboard.render.com/blueprints (ou crie o Web Service manualmente
 # com estes valores). Segredos NÃO ficam aqui: defina-os no painel do Render.
+#
+# No plano Free não há disco persistente: a sessão do WhatsApp e o banco da
+# aplicação são persistidos no Supabase (SUPABASE_DB_URL).
 services:
   - type: web
     name: oportunidadeflip
     runtime: node
-    plan: starter
+    plan: free
     region: oregon
     buildCommand: npm ci
     startCommand: npm start
@@ -15,9 +18,11 @@ services:
       - key: NODE_ENV
         value: production
       - key: DATABASE_PATH
-        value: /var/data/oportunidadeflip.db
-      - key: WHATSAPP_AUTH_PATH
-        value: /var/data/baileys-auth.db
+        value: ./data/oportunidadeflip.db
+      - key: SUPABASE_DB_URL
+        sync: false
+      - key: DB_SNAPSHOT_INTERVAL_MS
+        value: "30000"
       - key: WHATSAPP_ENABLED
         value: "true"
       - key: WHATSAPP_GROUP_JID
@@ -48,7 +53,3 @@ services:
         value: "8000"
       - key: MCP_ENABLED
         value: "true"
-    disk:
-      name: oportunidadeflip-data
-      mountPath: /var/data
-      sizeGB: 1

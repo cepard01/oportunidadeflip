@@ -5,10 +5,15 @@
  * Depois: npm start (a sessão fica salva em WHATSAPP_AUTH_PATH).
  */
 import { loadConfig } from '../src/config.js';
+import { createSupabasePool, ensureSupabaseSchema } from '../src/db/supabase.js';
 import { createLogger } from '../src/logger.js';
 import { pairWithCode } from '../src/baileys/pairing.js';
 
 const config = loadConfig(process.env);
+const supabasePool = config.supabase.dbUrl
+  ? createSupabasePool({ connectionString: config.supabase.dbUrl })
+  : null;
+if (supabasePool) await ensureSupabaseSchema(supabasePool);
 const phone = process.argv[2];
 if (!phone) {
   console.error('Uso: node --env-file-if-exists=.env scripts/baileys-pair.js <numero-internacional>');
@@ -18,7 +23,7 @@ if (!phone) {
 const logger = createLogger({ level: 'info' });
 let result;
 try {
-  result = await pairWithCode(phone, { authDbPath: config.whatsapp.authDbPath, logger });
+  result = await pairWithCode(phone, { authDbPath: config.whatsapp.authDbPath, supabasePool, logger });
 } catch (err) {
   console.error(`Falha ao gerar código: ${err.message}`);
   process.exit(1);

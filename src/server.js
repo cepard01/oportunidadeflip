@@ -14,8 +14,11 @@ import { createBaileysGateway } from './baileys/waGateway.js';
 import { startWatchdog } from './baileys/watchdog.js';
 import { createMessageHandler } from './worker/handler.js';
 import { createEventService, createEventDispatcher } from './worker/events.js';
+import { createSupabasePool, ensureSupabaseSchema } from './db/supabase.js';
+import { createPgBlobStore } from './db/pgBlobStore.js';
+import { restoreDatabase, snapshotDatabase, startSnapshotLoop } from './db/appState.js';
 
-function main() {
+async function main() {
   let config;
   try {
     config = loadConfig(process.env);
@@ -28,7 +31,30 @@ function main() {
   }
 
   const logger = createLogger({ level: config.logLevel, base: { service: 'oportunidadeflip' } });
+
+  // Supabase: sessão do WhatsApp (write-through) + snapshot do SQLite da app.
+  const supabasePool = config.supabase.dbUrl
+    ? createSupabasePool({ connectionString: config.supabase.dbUrl, logger })
+    : null;
+  let blobStore = null;
+  if (supabasePool) {
+    await ensureSupabaseSchema(supabasePool);
+    blobStore = createPgBlobStore(supabasePool);
+    await restoreDatabase({ blobStore, databasePath: config.databasePath, logger });
+    logger.info('Supabase configurado: sessão e banco serão persistidos no Postgres');
+  } else {
+    logger.warn('SUPABASE_DB_URL ausente: usando disco local (no Render Free os dados somem a cada deploy)');
+  }
+
   const db = openDatabase(config.databasePath);
+  const snapshotLoop = blobStore
+    ? startSnapshotLoop({
+        blobStore,
+        getDb: () => db,
+        intervalMs: config.supabase.snapshotIntervalMs,
+        logger,
+      })
+    : null;
   const inbox = createInboxRepo(db);
   const offers = createOffersRepo(db);
   const events = createEventsRepo(db);
@@ -60,7 +86,7 @@ function main() {
     if (config.whatsapp.ownerJid) chatMap.ensure(config.whatsapp.ownerJid);
   }
 
-  fs.mkdirSync(path.dirname(path.resolve(config.authDbPath)), { recursive: true });
+  if (!supabasePool) fs.mkdirSync(path.dirname(path.resolve(config.authDbPath)), { recursive: true });
 
   const runtime = { gateway: null };
   const handleIncoming = createMessageHandler({
@@ -92,6 +118,7 @@ function main() {
     watchdog,
     connect: ({ logger: connectLogger }) => createBaileysSocket({
       authDbPath: config.authDbPath,
+      supabasePool,
       logger: connectLogger,
     }),
   });
@@ -140,13 +167,19 @@ function main() {
     } catch (err) {
       logger.warn('erro ao parar gateway', { error: err });
     }
+    snapshotLoop?.stop();
+    if (snapshotLoop) {
+      // Espera um snapshot em andamento e grava o estado final antes de fechar.
+      await snapshotLoop.runNow();
+    }
     server.close(() => {
       try {
         db.close();
       } catch {
         // ignora
       }
-      process.exit(0);
+      supabasePool?.end().finally(() => process.exit(0));
+      if (!supabasePool) process.exit(0);
     });
     // Força saída se conexões keep-alive segurarem o close.
     setTimeout(() => process.exit(0), 5000).unref();
@@ -159,4 +192,7 @@ function main() {
   });
 }
 
-main();
+main().catch((err) => {
+  console.error('falha fatal ao iniciar:', err);
+  process.exit(1);
+});

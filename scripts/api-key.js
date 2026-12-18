@@ -1,7 +1,10 @@
-import path from 'node:path';
+#!/usr/bin/env node
 import { loadConfig } from '../src/config.js';
 import { openDatabase } from '../src/db/index.js';
 import { createApiKeysRepo } from '../src/db/apiKeysRepo.js';
+import { createSupabasePool, ensureSupabaseSchema } from '../src/db/supabase.js';
+import { createPgBlobStore } from '../src/db/pgBlobStore.js';
+import { restoreDatabase, snapshotDatabase } from '../src/db/appState.js';
 
 function usage() {
   console.log(`Uso:
@@ -11,8 +14,19 @@ function usage() {
 `);
 }
 
-function main() {
+async function main() {
   const config = loadConfig(process.env);
+
+  const supabasePool = config.supabase.dbUrl
+    ? createSupabasePool({ connectionString: config.supabase.dbUrl })
+    : null;
+  let blobStore = null;
+  if (supabasePool) {
+    await ensureSupabaseSchema(supabasePool);
+    blobStore = createPgBlobStore(supabasePool);
+    await restoreDatabase({ blobStore, databasePath: config.databasePath });
+  }
+
   const db = openDatabase(config.databasePath);
   const repo = createApiKeysRepo(db);
 
@@ -53,7 +67,12 @@ function main() {
       process.exit(command ? 1 : 0);
   }
 
+  if (blobStore) await snapshotDatabase({ blobStore, db });
   db.close();
+  if (supabasePool) await supabasePool.end();
 }
 
-main();
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

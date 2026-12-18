@@ -29,6 +29,8 @@ const DEFAULTS = {
   EVENT_WEBHOOK_TOKEN: '',
   EVENT_MAX_ATTEMPTS: '8',
   EVENT_TIMEOUT_MS: '8000',
+  SUPABASE_DB_URL: '',
+  DB_SNAPSHOT_INTERVAL_MS: '30000',
 };
 
 const LOG_LEVELS = new Set(['debug', 'info', 'warn', 'error', 'silent']);
@@ -141,6 +143,13 @@ export function loadConfig(env = process.env) {
       enabled: bool(env, 'MCP_ENABLED', true),
       staticKey: str(env, 'MCP_API_KEY'),
       publicUrl: mcpPublicUrl,
+    },
+    supabase: {
+      dbUrl: str(env, 'SUPABASE_DB_URL') || str(env, 'DATABASE_URL'),
+      snapshotIntervalMs: int(env, 'DB_SNAPSHOT_INTERVAL_MS', Number(DEFAULTS.DB_SNAPSHOT_INTERVAL_MS), {
+        min: 5000,
+        max: 600_000,
+      }),
     },
     events: {
       webhookUrl: eventWebhookUrl,
