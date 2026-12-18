@@ -58,6 +58,7 @@ export function createBaileysGateway({
   let connectPromise = null;
   let reconnectCount = 0;
   let lastPairRequestAt = 0;
+  let isRegistered = () => Boolean(sock?.user);
   const groupCache = new Map();
   const ownedJids = new Set();
 
@@ -209,6 +210,7 @@ export function createBaileysGateway({
   async function maybeAutoPair() {
     const phone = config.whatsapp.pairPhone;
     if (!phone || state === 'open' || !sock) return;
+    if (isRegistered()) return;
     if (Date.now() - lastPairRequestAt < 20_000) return;
     try {
       await requestPairingCode(phone);
@@ -223,6 +225,7 @@ export function createBaileysGateway({
       const result = await connect({ logger });
       if (result?.saveCreds) saveCreds = result.saveCreds;
       if (result?.closeAuth) closeAuth = result.closeAuth;
+      if (result?.isRegistered) isRegistered = result.isRegistered;
       sock = result.sock ?? result;
       if (sock?.user?.id) rememberOwnJid(sock.user.id);
       if (sock?.user?.lid) rememberOwnJid(sock.user.lid);

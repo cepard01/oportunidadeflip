@@ -60,5 +60,5 @@ export async function createBaileysSocket({ authDbPath, supabasePool, authStore,
     ...socketOptions,
   });
 
-  return { sock, saveCreds, closeAuth };
+  return { sock, saveCreds, closeAuth, isRegistered: () => Boolean(state.creds?.registered) };
 }
