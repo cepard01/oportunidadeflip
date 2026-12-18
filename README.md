@@ -130,7 +130,7 @@ Sem `pair`: rode `npm run dev` e escaneie o QR que aparece no log.
 O plano Free do Render não tem disco persistente. Para a sessão do WhatsApp e os dados sobreviverem a deploys, a persistência fica no **Supabase** (Postgres):
 
 1. Crie um projeto em [supabase.com](https://supabase.com) (plano Free).
-2. Copie a **connection string** do pooler (Database → Connection string → Session pooler, porta `5432`) e defina `SUPABASE_DB_URL` no Render.
+2. Copie a **connection string do POOLER COMPARTILHADO** (Database → Connection string → aba **Session pooler**, porta `5432`). **Não use a "Direct connection" nem o "Dedicated pooler": no plano Free elas são IPv6-only e o Render Free não alcança IPv6.** Formato: `postgresql://postgres.<ref>:<SENHA>@aws-0-<regiao>.pooler.supabase.com:5432/postgres`.
 3. Suba o Web Service (`render.yaml` já está no plano `free`): Build `npm ci`, Start `npm start`, Health check `/health`.
 4. Defina os segredos: `SUPABASE_DB_URL`, `MCP_API_KEY`, `WEBHOOK_TOKEN`, `ADMIN_TOKEN` (e `EVENT_WEBHOOK_*` se usar).
 5. No primeiro boot, rode `npm run pair -- 5521979880921` no Shell do Render (ou escaneie o QR do log). O pareamento é gravado no Supabase e **não se perde** nos próximos deploys.

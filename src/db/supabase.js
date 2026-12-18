@@ -82,7 +82,7 @@ export function describeDatabaseUrl(connectionString) {
  */
 export function connectionHint(err) {
   if (err?.code === 'ENETUNREACH' || err?.code === 'EHOSTUNREACH') {
-    return 'A rede do Render Free não tem rota IPv6. Use a URL do pooler do Supabase (Session pooler, porta 5432), em Database > Connection string.';
+    return 'Conexão por IPv6 inalcançável na rede do Render Free. Você está usando a conexão DIRETA do Supabase (db.<ref>.supabase.co), que é IPv6-only. Troque a SUPABASE_DB_URL pela do POOLER COMPARTILHADO: Supabase > Database > Connection string > "Session pooler" (host aws-0-<regiao>.pooler.supabase.com, porta 5432). É grátis e aceita IPv4.';
   }
   if (err?.code === 'ENOTFOUND') {
     return 'Host do banco não encontrado: confira a SUPABASE_DB_URL.';
