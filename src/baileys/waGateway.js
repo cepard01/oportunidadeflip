@@ -113,7 +113,17 @@ export function createBaileysGateway({
     if (update?.qr) {
       qr = update.qr;
       setState('qr');
-      logger?.warn?.('QR code gerado — escaneie em WhatsApp > Aparelhos conectados para parear o bot');
+      if (config.whatsapp.pairPhone && !isRegistered()) {
+        // Pareamento por código: solicita o código de 8 dígitos automaticamente
+        // (útil quando não há Shell, ex.: Render Free).
+        if (Date.now() - lastPairRequestAt > 20_000) {
+          requestPairingCode(config.whatsapp.pairPhone).catch((err) => {
+            logger?.warn?.('falha ao pedir código de pareamento', { error: err?.message ?? err });
+          });
+        }
+      } else {
+        logger?.warn?.('QR code gerado — escaneie em WhatsApp > Aparelhos conectados para parear o bot');
+      }
     }
     if (update?.connection === 'open') {
       qr = null;
@@ -207,18 +217,6 @@ export function createBaileysGateway({
     return { code, registered: false };
   }
 
-  async function maybeAutoPair() {
-    const phone = config.whatsapp.pairPhone;
-    if (!phone || state === 'open' || !sock) return;
-    if (isRegistered()) return;
-    if (Date.now() - lastPairRequestAt < 20_000) return;
-    try {
-      await requestPairingCode(phone);
-    } catch (err) {
-      logger?.warn?.('falha ao pedir código de pareamento', { error: err?.message ?? err });
-    }
-  }
-
   async function connectSocket() {
     if (connectPromise) return connectPromise;
     connectPromise = (async () => {
@@ -231,7 +229,6 @@ export function createBaileysGateway({
       if (sock?.user?.lid) rememberOwnJid(sock.user.lid);
       bindSocket(sock);
       setState('connecting');
-      maybeAutoPair().catch(() => {});
       return sock;
     })();
     try {
