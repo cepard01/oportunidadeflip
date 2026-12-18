@@ -1,0 +1,54 @@
+# Blueprint do Render para o projeto oportunidadeflip.
+# Importe em https://dashboard.render.com/blueprints (ou crie o Web Service manualmente
+# com estes valores). Segredos NÃO ficam aqui: defina-os no painel do Render.
+services:
+  - type: web
+    name: oportunidadeflip
+    runtime: node
+    plan: starter
+    region: oregon
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_PATH
+        value: /var/data/oportunidadeflip.db
+      - key: WHATSAPP_AUTH_PATH
+        value: /var/data/baileys-auth.db
+      - key: WHATSAPP_ENABLED
+        value: "true"
+      - key: WHATSAPP_GROUP_JID
+        value: 120363415959856970@g.us
+      - key: BOT_MENTION
+        value: "@zip"
+      - key: BOT_ACK_TEXT
+        value: buscando
+      - key: BAILEYS_LOG_LEVEL
+        value: warn
+      - key: OWNER_NUMBER
+        value: "5521990942808"
+      - key: MCP_API_KEY
+        sync: false
+      - key: MCP_PUBLIC_URL
+        value: https://oportunidadeflip.onrender.com
+      - key: WEBHOOK_TOKEN
+        sync: false
+      - key: ADMIN_TOKEN
+        sync: false
+      - key: EVENT_WEBHOOK_URL
+        sync: false
+      - key: EVENT_WEBHOOK_TOKEN
+        sync: false
+      - key: EVENT_MAX_ATTEMPTS
+        value: "8"
+      - key: EVENT_TIMEOUT_MS
+        value: "8000"
+      - key: MCP_ENABLED
+        value: "true"
+    disk:
+      name: oportunidadeflip-data
+      mountPath: /var/data
+      sizeGB: 1

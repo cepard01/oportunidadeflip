@@ -1,0 +1,18 @@
+# Dependências
+node_modules/
+
+# Segredos / ambiente local
+.env
+.env.*
+!.env.example
+
+# Banco local (SQLite)
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# Logs / cobertura / SO
+*.log
+coverage/
+.DS_Store

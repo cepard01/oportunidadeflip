@@ -1,0 +1,307 @@
+import { DisconnectReason } from 'baileys';
+import { isIgnorableMessage, toIncomingMessage } from './extract.js';
+
+const FATAL_STATUS = new Set([
+  DisconnectReason?.loggedOut ?? 401,
+  DisconnectReason?.forbidden ?? 403,
+  DisconnectReason?.multideviceMismatch ?? 411,
+  DisconnectReason?.connectionReplaced ?? 440,
+]);
+
+const RESTART_REQUIRED = DisconnectReason?.restartRequired ?? 515;
+
+/**
+ * Extrai o código de desconexão de um erro do Baileys (Boom ou Error comum).
+ */
+export function disconnectStatusCode(error) {
+  return error?.output?.statusCode ?? error?.statusCode ?? error?.data?.statusCode ?? null;
+}
+
+/**
+ * Gateway WhatsApp sobre Baileys.
+ *
+ * Mantém um socket conectado, reconecta quando necessário (exceto erros
+ * "fatais" que exigem uma pessoa: logout, forbidden, 440) e emite mensagens
+ * recebidas do grupo via messages.upsert.
+ *
+ * Interface pública usada pelo resto do sistema:
+ *   - sendText(jid, text, { mentions, quoted })
+ *   - status()
+ *   - identity()            -> { id, selfJids, selfNames }
+ *   - restart()             -> derruba o socket atual e reconecta
+ *   - fetchGroupMetadata(jid)
+ */
+export function createBaileysGateway({
+  connect,
+  config,
+  logger,
+  groupJid = config.whatsapp.groupJid,
+  groupMetadata = null,
+  onIncoming = null,
+  reconnectDelayMs = 3000,
+  watchdog = null,
+} = {}) {
+  if (typeof connect !== 'function') {
+    throw new Error('createBaileysGateway requer connect()');
+  }
+
+  let sock = null;
+  let state = 'starting';
+  let user = null;
+  let qr = null;
+  let lastError = null;
+  let lastEventAt = null;
+  let reconnectTimer = null;
+  let stopped = true;
+  let closeAuth = null;
+  let saveCreds = null;
+  let connectPromise = null;
+  let reconnectCount = 0;
+  const groupCache = new Map();
+  const ownedJids = new Set();
+
+  function touch() {
+    lastEventAt = new Date().toISOString();
+    watchdog?.touch?.();
+  }
+
+  function setState(next) {
+    state = next;
+    touch();
+  }
+
+  function rememberOwnJid(jid) {
+    if (jid) ownedJids.add(String(jid));
+  }
+
+  function collectIdentity() {
+    const id = sock?.user?.id ?? user?.id ?? null;
+    const selfJids = new Set([...ownedJids]);
+    if (id) selfJids.add(String(id));
+    if (user?.lid) selfJids.add(String(user.lid));
+    if (user?.id) selfJids.add(String(user.id));
+    // "5521979880921:12@s.whatsapp.net" -> também aceita "5521979880921@s.whatsapp.net"
+    for (const jid of [...selfJids]) {
+      selfJids.add(jid.replace(/:\d+@/, '@'));
+    }
+    const selfNames = [];
+    if (user?.name) selfNames.push(String(user.name));
+    return { id, selfJids: [...selfJids], selfNames };
+  }
+
+  async function fetchGroupMeta(jid) {
+    if (groupMetadata) {
+      const meta = await groupMetadata(jid);
+      if (meta) groupCache.set(jid, meta);
+      return meta ?? null;
+    }
+    if (typeof sock?.groupMetadata !== 'function') return groupCache.get(jid) ?? null;
+    try {
+      const meta = await sock.groupMetadata(jid);
+      groupCache.set(jid, meta);
+      return meta;
+    } catch (err) {
+      logger?.warn?.('falha ao obter metadados do grupo', { error: err });
+      return groupCache.get(jid) ?? null;
+    }
+  }
+
+  async function handleConnectionUpdate(update) {
+    touch();
+    if (update?.qr) {
+      qr = update.qr;
+      setState('qr');
+      logger?.warn?.('QR code gerado — escaneie em WhatsApp > Aparelhos conectados para parear o bot');
+    }
+    if (update?.connection === 'open') {
+      qr = null;
+      user = sock?.user ?? user;
+      rememberOwnJid(user?.id);
+      rememberOwnJid(user?.lid);
+      lastError = null;
+      setState('open');
+      logger?.info?.('WhatsApp conectado', { user: user?.id ?? null, name: user?.name ?? null });
+      fetchGroupMeta(groupJid).catch(() => {});
+    }
+    if (update?.connection === 'close') {
+      const statusCode = disconnectStatusCode(update?.lastDisconnect?.error);
+      const reason = update?.lastDisconnect?.error?.message ?? null;
+      lastError = { statusCode, reason, at: new Date().toISOString() };
+      const fatal = FATAL_STATUS.has(statusCode);
+      setState(fatal ? 'fatal' : 'closed');
+      logger?.warn?.('conexão WhatsApp fechada', { statusCode, reason, fatal });
+      if (!fatal && !stopped) {
+        scheduleReconnect(statusCode === RESTART_REQUIRED ? 0 : reconnectDelayMs);
+      }
+    }
+  }
+
+  function scheduleReconnect(delayMs) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = setTimeout(() => {
+      if (stopped) return;
+      reconnectCount += 1;
+      connectSocket().catch((err) => logger?.error?.('falha ao reconectar Baileys', { error: err }));
+    }, delayMs);
+    reconnectTimer.unref?.();
+  }
+
+  function bindSocket(instance) {
+    const ev = instance?.ev;
+    ev?.on?.('connection.update', (update) => {
+      handleConnectionUpdate(update).catch((err) => logger?.error?.('erro no connection.update', { error: err }));
+    });
+    ev?.on?.('creds.update', () => {
+      if (saveCreds) Promise.resolve(saveCreds()).catch((err) => logger?.warn?.('falha ao salvar creds', { error: err }));
+    });
+    ev?.on?.('groups.update', (updates) => {
+      for (const update of updates ?? []) {
+        if (update?.id && groupCache.has(update.id)) {
+          groupCache.set(update.id, { ...groupCache.get(update.id), ...update });
+        }
+      }
+    });
+    ev?.on?.('messages.upsert', (event) => {
+      touch();
+      handleUpsert(event).catch((err) => logger?.error?.('erro no messages.upsert', { error: err }));
+    });
+  }
+
+  async function handleUpsert(event) {
+    if (!event || event.type !== 'notify') return;
+    for (const raw of event.messages ?? []) {
+      const key = raw?.key ?? {};
+      const remoteJid = key.remoteJid ?? null;
+      if (!remoteJid) continue;
+      if (key.fromMe === true) continue;
+      if (key.remoteJidAlt) rememberOwnJid(key.remoteJidAlt);
+      const isGroup = remoteJid === groupJid;
+      const isPrivateP2P = remoteJid.endsWith('@s.whatsapp.net');
+      if (!isGroup && !isPrivateP2P) continue;
+      if (isIgnorableMessage(raw?.message)) continue;
+      const message = toIncomingMessage(raw);
+      if (isPrivateP2P && message.authorId && message.authorId.endsWith('@s.whatsapp.net')) {
+        rememberOwnJid(message.authorId);
+      }
+      if (onIncoming) await onIncoming(message, raw);
+    }
+  }
+
+  async function connectSocket() {
+    if (connectPromise) return connectPromise;
+    connectPromise = (async () => {
+      const result = await connect({ logger });
+      if (result?.saveCreds) saveCreds = result.saveCreds;
+      if (result?.closeAuth) closeAuth = result.closeAuth;
+      sock = result.sock ?? result;
+      if (sock?.user?.id) rememberOwnJid(sock.user.id);
+      if (sock?.user?.lid) rememberOwnJid(sock.user.lid);
+      bindSocket(sock);
+      setState('connecting');
+      return sock;
+    })();
+    try {
+      return await connectPromise;
+    } finally {
+      connectPromise = null;
+    }
+  }
+
+  async function shutdownSocket() {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+    try {
+      sock?.end?.();
+    } catch {
+      // ignora
+    }
+    sock = null;
+  }
+
+  async function init() {
+    if (!stopped) return;
+    stopped = false;
+    await connectSocket();
+  }
+
+  async function stop() {
+    stopped = true;
+    watchdog?.stop?.();
+    await shutdownSocket();
+    setState('stopped');
+    try {
+      closeAuth?.();
+    } catch {
+      // ignora
+    }
+    closeAuth = null;
+  }
+
+  return {
+    /** Inicia o gateway (idempotente). */
+    start: init,
+
+    /** Encerra o gateway e libera a sessão SQLite. */
+    stop,
+
+    /** Derruba o socket atual (sem encerrar a sessão) e reconecta. */
+    async restart() {
+      if (stopped) {
+        await init();
+        return;
+      }
+      reconnectCount += 1;
+      await shutdownSocket();
+      setState('reconnecting');
+      await connectSocket();
+      watchdog?.start?.();
+    },
+
+    startWatchdog() {
+      watchdog?.start?.();
+    },
+
+    /**
+     * Envia texto para um JID (grupo ou contato).
+     * Em grupos, faz @menções quando `mentions` é informado.
+     */
+    async sendText(jid, text, { mentions, quoted } = {}) {
+      if (!sock) throw new Error('WhatsApp não está conectado');
+      if (!jid) throw new Error('Destino do envio não definido');
+      const payload = { text };
+      if (Array.isArray(mentions) && mentions.length > 0) payload.mentions = mentions;
+      if (quoted) payload.quoted = quoted;
+      const sent = await sock.sendMessage(jid, payload);
+      return { id: sent?.key?.id ?? null, status: 'sent' };
+    },
+
+    async fetchGroupMetadata(jid) {
+      return fetchGroupMeta(jid);
+    },
+
+    async groupParticipants(jid) {
+      const meta = await fetchGroupMeta(jid);
+      return meta?.participants ?? [];
+    },
+
+    identity() {
+      return collectIdentity();
+    },
+
+    status() {
+      return {
+        state,
+        user: user ? { id: user.id ?? null, name: user.name ?? null } : null,
+        qrPending: Boolean(qr),
+        lastError,
+        lastEventAt,
+        reconnects: reconnectCount,
+      };
+    },
+
+    /** Exposto para testes e para o health check. */
+    get socket() {
+      return sock;
+    },
+  };
+}

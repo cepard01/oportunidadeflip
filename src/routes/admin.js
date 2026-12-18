@@ -1,0 +1,61 @@
+import { Router } from 'express';
+import { extractBearer, matchesAnyToken } from '../auth.js';
+
+/**
+ * Rotas de administração/observabilidade do dono do sistema.
+ * Autenticação: Bearer <ADMIN_TOKEN> (env). Sem ADMIN_TOKEN, respondem 503.
+ * Aqui (e só aqui) aparecem detalhes internos: chats, remetentes, estado do canal.
+ */
+export function createAdminRouter({ config, inbox, offers, events, gateway, logger, startedAt = Date.now() }) {
+  const router = Router();
+  const adminToken = config.auth.adminToken;
+
+  router.use((req, res, next) => {
+    if (!adminToken) {
+      res.status(503).json({ ok: false, error: 'admin_disabled', message: 'Configure ADMIN_TOKEN para habilitar /admin' });
+      return;
+    }
+    const token = extractBearer(req);
+    if (!matchesAnyToken(token, adminToken)) {
+      res.status(401).json({ ok: false, error: 'unauthorized' });
+      return;
+    }
+    next();
+  });
+
+  router.get('/status', (req, res) => {
+    res.status(200).json({
+      ok: true,
+      env: config.nodeEnv,
+      uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
+      whatsapp: gateway?.status ? gateway.status() : { state: 'not_configured' },
+      inbox: inbox.counts(),
+      offers: offers.counts(),
+      events: { latest_seq: events.latestSeq(), pendentes_push: events.undeliveredCount() },
+      config: {
+        groupJid: config.whatsapp.groupJid,
+        ownerJid: config.whatsapp.ownerJid,
+        mention: config.whatsapp.mention,
+        mcpEnabled: config.mcp.enabled,
+        eventWebhook: Boolean(config.events.webhookUrl),
+      },
+    });
+  });
+
+  router.get('/pedidos', (req, res) => {
+    const status = typeof req.query.status === 'string' && req.query.status ? req.query.status : null;
+    res.status(200).json({ ok: true, items: inbox.listDetailed({ status, limit: req.query.limit }) });
+  });
+
+  router.get('/ofertas', (req, res) => {
+    res.status(200).json({ ok: true, items: offers.list({ limit: req.query.limit }) });
+  });
+
+  router.get('/eventos', (req, res) => {
+    const after = Number.parseInt(req.query.after ?? '0', 10) || 0;
+    res.status(200).json({ ok: true, latest_seq: events.latestSeq(), events: events.listAfter(after, { limit: req.query.limit }) });
+  });
+
+  logger?.debug?.('admin router criado');
+  return router;
+}
