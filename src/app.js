@@ -7,6 +7,7 @@ import { createApiRouter } from './routes/api.js';
 import { createMcpRouter } from './mcp/router.js';
 import { createToolExecutor } from './mcp/tools.js';
 import { renderUiPage } from './mcp/ui.js';
+import { createPairPageRouter } from './routes/pairPage.js';
 
 /**
  * Monta a aplicação Express (sem abrir porta) — usada pelo server.js e pelos testes.
@@ -68,6 +69,7 @@ export function createApp({
   app.use('/health', createHealthRouter({ startedAt }));
   app.use('/webhook', createWebhookRouter({ config, gateway, logger }));
   app.use('/admin', createAdminRouter({ config, inbox, offers, events, gateway, logger, startedAt }));
+  app.use('/pair', createPairPageRouter({ config, gateway }));
 
   if (config.mcp.enabled) {
     app.use('/api', apiAuth.middleware, createApiRouter({
