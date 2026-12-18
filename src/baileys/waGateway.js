@@ -58,7 +58,8 @@ export function createBaileysGateway({
   let connectPromise = null;
   let reconnectCount = 0;
   let lastPairRequestAt = 0;
-  let isRegistered = () => Boolean(sock?.user);
+  let pairingCode = null;
+  let isRegistered = () => Boolean(sock?.authState?.creds?.registered);
   const groupCache = new Map();
   const ownedJids = new Set();
 
@@ -127,6 +128,7 @@ export function createBaileysGateway({
     }
     if (update?.connection === 'open') {
       qr = null;
+      pairingCode = null;
       user = sock?.user ?? user;
       rememberOwnJid(user?.id);
       rememberOwnJid(user?.lid);
@@ -209,11 +211,15 @@ export function createBaileysGateway({
       throw new Error('Informe o número em formato internacional, só dígitos, ex.: 5521999999999');
     }
     if (!sock) throw new Error('socket do WhatsApp ainda não foi iniciado');
-    if (state === 'open') return { code: null, registered: true };
+    if (isRegistered()) return { code: null, registered: true };
     if (typeof sock.requestPairingCode !== 'function') throw new Error('pareamento por código indisponível');
     lastPairRequestAt = Date.now();
     const code = await sock.requestPairingCode(digits);
-    logger?.warn?.(`Código de pareamento: ${code} — digite em WhatsApp > Aparelhos conectados > Vincular com número de telefone`, { code });
+    pairingCode = code;
+    logger?.warn?.('==================================================');
+    logger?.warn?.(`CÓDIGO DE PAREAMENTO: ${code}`);
+    logger?.warn?.('Digite em WhatsApp > Aparelhos conectados > Vincular com número de telefone');
+    logger?.warn?.('==================================================');
     return { code, registered: false };
   }
 
@@ -329,6 +335,7 @@ export function createBaileysGateway({
         user: user ? { id: user.id ?? null, name: user.name ?? null } : null,
         qrPending: Boolean(qr),
         qr: qr ?? null,
+        pairingCode,
         lastError,
         lastEventAt,
         reconnects: reconnectCount,

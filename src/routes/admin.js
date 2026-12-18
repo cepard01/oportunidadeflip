@@ -64,6 +64,11 @@ export function createAdminRouter({ config, inbox, offers, events, gateway, logg
     res.status(200).json({ ok: true, qr });
   });
 
+  // Código de pareamento atual (se houver)
+  router.get('/pairing-code', (req, res) => {
+    res.status(200).json({ ok: true, code: gateway?.status?.().pairingCode ?? null, registered: gateway?.status?.().user ? true : false });
+  });
+
   router.get('/pedidos', (req, res) => {
     const status = typeof req.query.status === 'string' && req.query.status ? req.query.status : null;
     res.status(200).json({ ok: true, items: inbox.listDetailed({ status, limit: req.query.limit }) });
