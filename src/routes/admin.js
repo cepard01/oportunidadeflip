@@ -42,6 +42,28 @@ export function createAdminRouter({ config, inbox, offers, events, gateway, logg
     });
   });
 
+  // Pareamento sem Shell (Render Free): pede o código de 8 dígitos.
+  // POST /admin/pair  { "phone": "5521979880921" }
+  router.post('/pair', async (req, res) => {
+    try {
+      const phone = req.body?.phone ?? config.whatsapp.pairPhone;
+      if (!gateway?.requestPairingCode) {
+        res.status(503).json({ ok: false, error: 'whatsapp_disabled' });
+        return;
+      }
+      const result = await gateway.requestPairingCode(phone);
+      res.status(200).json({ ok: true, ...result });
+    } catch (err) {
+      logger?.warn?.('falha ao pedir código de pareamento', { error: err?.message ?? err });
+      res.status(400).json({ ok: false, error: 'pair_failed', message: err?.message ?? String(err) });
+    }
+  });
+
+  router.get('/qr', (req, res) => {
+    const qr = gateway?.status?.().qr ?? null;
+    res.status(200).json({ ok: true, qr });
+  });
+
   router.get('/pedidos', (req, res) => {
     const status = typeof req.query.status === 'string' && req.query.status ? req.query.status : null;
     res.status(200).json({ ok: true, items: inbox.listDetailed({ status, limit: req.query.limit }) });

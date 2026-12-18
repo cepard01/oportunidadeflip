@@ -27,6 +27,8 @@ services:
         value: "true"
       - key: WHATSAPP_GROUP_JID
         value: 120363415959856970@g.us
+      - key: WHATSAPP_PAIR_PHONE
+        sync: false
       - key: BOT_MENTION
         value: "@zip"
       - key: BOT_ACK_TEXT

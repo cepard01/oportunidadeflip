@@ -22,6 +22,7 @@ const DEFAULTS = {
   BOT_ACK_TEXT: 'buscando',
   WHATSAPP_ENABLED: 'true',
   OWNER_NUMBER: '5521990942808',
+  WHATSAPP_PAIR_PHONE: '',
   MCP_ENABLED: 'true',
   MCP_API_KEY: '',
   MCP_PUBLIC_URL: '',
@@ -134,6 +135,9 @@ export function loadConfig(env = process.env) {
       mention,
       ackText: str(env, 'BOT_ACK_TEXT', DEFAULTS.BOT_ACK_TEXT) || DEFAULTS.BOT_ACK_TEXT,
       ownerJid,
+      // Número do próprio bot: com ele, o pareamento usa código de 8 dígitos
+      // (útil no Render Free, que não tem Shell).
+      pairPhone: str(env, 'WHATSAPP_PAIR_PHONE').replace(/\D/g, ''),
     },
     auth: {
       webhookToken: str(env, 'WEBHOOK_TOKEN'),

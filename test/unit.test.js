@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import { parseMentionRequest } from '../src/domain/mentions.js';
 import { ConfigError, loadConfig } from '../src/config.js';
+import { createBaileysGateway } from '../src/baileys/waGateway.js';
 import { parseCommand, isOwnerCommand, helpText } from '../src/domain/commands.js';
 import {
   CalcError,
@@ -299,5 +300,41 @@ describe('comandos de utilidade', () => {
 
   test('/uuid gera um UUID válido', () => {
     assert.match(uuid(), /^🆔 [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+  });
+});
+
+describe('pareamento sem Shell', () => {
+  test('config normaliza WHATSAPP_PAIR_PHONE para dígitos', () => {
+    const config = loadConfig({ WHATSAPP_PAIR_PHONE: '+55 (21) 97988-0921', DATABASE_PATH: '/tmp/x.db' });
+    assert.equal(config.whatsapp.pairPhone, '5521979880921');
+  });
+
+  test('config deixa pairPhone vazio por padrão', () => {
+    const config = loadConfig({ DATABASE_PATH: '/tmp/x.db' });
+    assert.equal(config.whatsapp.pairPhone, '');
+  });
+
+  test('gateway gera código de pareamento e valida o número', async () => {
+    const calls = [];
+    const fakeSock = {
+      ev: { on() {} },
+      requestPairingCode: async (phone) => {
+        calls.push(phone);
+        return 'ABCD-1234';
+      },
+      end() {},
+    };
+    const gateway = createBaileysGateway({
+      connect: async () => ({ sock: fakeSock }),
+      config: loadConfig({ DATABASE_PATH: '/tmp/x.db' }),
+    });
+    await gateway.start();
+
+    const result = await gateway.requestPairingCode('+55 21 97988-0921');
+    assert.deepEqual(result, { code: 'ABCD-1234', registered: false });
+    assert.deepEqual(calls, ['5521979880921']);
+
+    await assert.rejects(() => gateway.requestPairingCode('123'), /formato internacional/);
+    await gateway.stop();
   });
 });

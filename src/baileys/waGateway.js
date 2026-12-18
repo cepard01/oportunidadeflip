@@ -57,6 +57,7 @@ export function createBaileysGateway({
   let saveCreds = null;
   let connectPromise = null;
   let reconnectCount = 0;
+  let lastPairRequestAt = 0;
   const groupCache = new Map();
   const ownedJids = new Set();
 
@@ -187,6 +188,35 @@ export function createBaileysGateway({
     }
   }
 
+  /**
+   * Pede um código de pareamento de 8 dígitos para o número informado.
+   * Usado quando não há Shell (Render Free) para rodar o script de pareamento.
+   */
+  async function requestPairingCode(phone) {
+    const digits = String(phone ?? '').replace(/\D/g, '');
+    if (!/^\d{10,15}$/.test(digits)) {
+      throw new Error('Informe o número em formato internacional, só dígitos, ex.: 5521999999999');
+    }
+    if (!sock) throw new Error('socket do WhatsApp ainda não foi iniciado');
+    if (state === 'open') return { code: null, registered: true };
+    if (typeof sock.requestPairingCode !== 'function') throw new Error('pareamento por código indisponível');
+    lastPairRequestAt = Date.now();
+    const code = await sock.requestPairingCode(digits);
+    logger?.warn?.(`Código de pareamento: ${code} — digite em WhatsApp > Aparelhos conectados > Vincular com número de telefone`, { code });
+    return { code, registered: false };
+  }
+
+  async function maybeAutoPair() {
+    const phone = config.whatsapp.pairPhone;
+    if (!phone || state === 'open' || !sock) return;
+    if (Date.now() - lastPairRequestAt < 20_000) return;
+    try {
+      await requestPairingCode(phone);
+    } catch (err) {
+      logger?.warn?.('falha ao pedir código de pareamento', { error: err?.message ?? err });
+    }
+  }
+
   async function connectSocket() {
     if (connectPromise) return connectPromise;
     connectPromise = (async () => {
@@ -198,6 +228,7 @@ export function createBaileysGateway({
       if (sock?.user?.lid) rememberOwnJid(sock.user.lid);
       bindSocket(sock);
       setState('connecting');
+      maybeAutoPair().catch(() => {});
       return sock;
     })();
     try {
@@ -275,6 +306,10 @@ export function createBaileysGateway({
       return { id: sent?.key?.id ?? null, status: 'sent' };
     },
 
+    async requestPairingCode(phone) {
+      return requestPairingCode(phone);
+    },
+
     async fetchGroupMetadata(jid) {
       return fetchGroupMeta(jid);
     },
@@ -293,6 +328,7 @@ export function createBaileysGateway({
         state,
         user: user ? { id: user.id ?? null, name: user.name ?? null } : null,
         qrPending: Boolean(qr),
+        qr: qr ?? null,
         lastError,
         lastEventAt,
         reconnects: reconnectCount,
