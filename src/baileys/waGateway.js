@@ -84,6 +84,27 @@ export function createBaileysGateway({
     if (jid) ownedJids.add(String(jid));
   }
 
+  function jidUser(jid) {
+    return String(jid ?? '').split('@')[0].split(':')[0];
+  }
+
+  /**
+   * No grupo, o WhatsApp costuma mencionar pelo LID (@lid), não pelo telefone.
+   * Descobrimos o(s) nosso(s) identificador(es) olhando os participantes do grupo
+   * e comparando com o nosso número.
+   */
+  function absorbGroupIdentity(meta) {
+    const ownUsers = new Set([...ownedJids, sock?.user?.id, user?.id, user?.lid]
+      .filter(Boolean)
+      .map(jidUser));
+    for (const participant of meta?.participants ?? []) {
+      const ids = [participant?.id, participant?.lid, participant?.phoneNumber, participant?.jid].filter(Boolean).map(String);
+      if (ids.some((jid) => ownUsers.has(jidUser(jid)))) {
+        for (const jid of ids) rememberOwnJid(jid);
+      }
+    }
+  }
+
   function collectIdentity() {
     const id = sock?.user?.id ?? user?.id ?? null;
     const selfJids = new Set([...ownedJids]);
@@ -142,7 +163,7 @@ export function createBaileysGateway({
       lastError = null;
       setState('open');
       logger?.info?.('WhatsApp conectado', { user: user?.id ?? null, name: user?.name ?? null });
-      fetchGroupMeta(groupJid).catch(() => {});
+      fetchGroupMeta(groupJid).then((meta) => absorbGroupIdentity(meta)).catch(() => {});
     }
     if (update?.connection === 'close') {
       const statusCode = disconnectStatusCode(update?.lastDisconnect?.error);
