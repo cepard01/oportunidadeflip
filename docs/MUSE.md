@@ -99,10 +99,15 @@ fluxo incremental em JSON:
   - `data.tipo: "falha_envio"` (com `data.entidade`, `data.oferta_id`/
     `data.pedido_id` e `data.erro`).
 
-Para receber notificações de novos eventos sem long-poll: chame
-`resources/subscribe` com `uri: "eventos://stream"` e mantenha um `GET /mcp`
-aberto (SSE). O servidor envia `notifications/resources/updated`; em seguida faça
-`resources/read` do mesmo URI (ou use `listar_eventos` com `after`).
+Para receber notificações de novos eventos com menor latência: mantenha um
+`GET /mcp` aberto (SSE) com `resources/subscribe` em `uri: "eventos://stream"`.
+O servidor envia `notifications/resources/updated` em até ~200 ms após um novo
+evento; em seguida faça `resources/read` do mesmo URI (ou `listar_eventos` com
+`after`).
+
+Alternativa para entrega instantânea (push): configure `EVENT_WEBHOOK_URL` no
+servidor apontando para um endpoint seu; cada evento novo é entregue via POST
+com retry/backoff (sem polling).
 
 
 ## 7. Persona e estilo de resposta
