@@ -66,13 +66,16 @@ O mesmo fluxo pode ser feito por REST (veja a seção 5).
   "link": "https://exemplo.com/anuncio/123",
   "fonte": "olx",
   "local": "Rio de Janeiro - RJ",
-  "descricao": "i5, 8GB RAM, SSD 256GB"
+  "descricao": "i5, 8GB RAM, SSD 256GB",
+  "imagens": ["https://exemplo.com/foto1.jpg", "https://exemplo.com/foto2.jpg"]
 }
 ```
 
 `titulo` e `fonte` (`olx` ou `facebook`) são obrigatórios. `link` deve ser
 `http(s)`. Limites: título 200, preço 60, link 2000, local 120, descrição 500
-caracteres; no máximo 20 ofertas por resposta.
+caracteres; no máximo 20 ofertas por resposta. `imagens` (opcional): lista de
+URLs de fotos do anúncio (até 10). O sistema baixa e envia essas fotos ao grupo
+em formato de grade (álbum) na melhor qualidade disponível, logo após o texto.
 
 ## 4. Eventos (mensagens do sistema)
 

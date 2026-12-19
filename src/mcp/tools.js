@@ -236,6 +236,7 @@ export function createToolExecutor({ inbox, offers, events, eventsService, chatM
       try {
         if (!gateway) throw new Error('Canal de envio não configurado');
         await gateway.sendText(dest, texto);
+        await sendOfferImages(gateway, dest, validated);
       } catch (err) {
         const saved = inbox.complete(item.id, texto);
         eventsService.emitFalhaEnvio({ kind: 'pedido', id: item.id, erro: err?.message ?? 'falha de envio' });
@@ -269,6 +270,7 @@ export function createToolExecutor({ inbox, offers, events, eventsService, chatM
       const texto = formatOffer(offer);
       try {
         await gateway.sendText(chatJid, texto);
+        await sendOfferImages(gateway, chatJid, [offer]);
       } catch (err) {
         const saved = offers.create({ ...offer, status: 'erro', erro: err?.message ?? 'falha de envio' });
         eventsService.emitFalhaEnvio({ kind: 'oferta', id: saved.id, erro: err?.message ?? 'falha de envio' });
@@ -307,6 +309,40 @@ export function createToolExecutor({ inbox, offers, events, eventsService, chatM
       });
     },
   };
+
+
+async function fetchImageBuffer(url) {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const ab = await res.arrayBuffer();
+    const buf = Buffer.from(ab);
+    const ct = res.headers.get('content-type') || 'image/jpeg';
+    return { buffer: buf, mime: ct.split(';')[0].trim() || 'image/jpeg' };
+  } catch {
+    return null;
+  }
+}
+
+async function sendOfferImages(gateway, dest, offers) {
+  if (!gateway?.sendImage) return;
+  const urls = [];
+  for (const o of offers || []) {
+    for (const u of (o.imagens || [])) urls.push(u);
+  }
+  if (urls.length === 0) return;
+  // Envia em sequência para formar álbum (grade) no WhatsApp.
+  for (const u of urls.slice(0, 10)) {
+    const img = await fetchImageBuffer(u);
+    if (!img) continue;
+    try {
+      await gateway.sendImage(dest, img.buffer, { mimetype: img.mime });
+      await new Promise((r) => setTimeout(r, 300));
+    } catch {
+      // ignora falha de imagem individual
+    }
+  }
+}
 
   return async function executeTool(name, args = {}) {
     const handler = handlers[name];

@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS offers (
   fonte TEXT NOT NULL,
   local TEXT,
   descricao TEXT,
+  imagens TEXT,
   criado_em TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'enviado' CHECK (status IN ('enviado', 'erro')),
   erro TEXT,
@@ -116,6 +117,13 @@ export function openDatabase(databasePath) {
     const cols = db.prepare('PRAGMA table_info(inbox)').all().map((c) => c.name);
     if (!cols.includes('media_id')) {
       db.exec('ALTER TABLE inbox ADD COLUMN media_id TEXT');
+    }
+  } catch { /* ignora */ }
+  // Migração: garante coluna imagens em offers.
+  try {
+    const cols = db.prepare('PRAGMA table_info(offers)').all().map((c) => c.name);
+    if (!cols.includes('imagens')) {
+      db.exec('ALTER TABLE offers ADD COLUMN imagens TEXT');
     }
   } catch { /* ignora */ }
   if (current < SCHEMA_VERSION) {

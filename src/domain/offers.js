@@ -73,6 +73,7 @@ export function formatOffer(offer) {
   if (offer.local) lines.push(`📍 ${offer.local}`);
   if (offer.descricao) lines.push(offer.descricao);
   if (offer.link) lines.push(offer.link);
+  if (Array.isArray(offer.imagens) && offer.imagens.length > 0) lines.push(`📸 ${offer.imagens.length} foto(s)`);
   return lines.join('\n');
 }
 

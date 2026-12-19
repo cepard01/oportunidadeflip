@@ -105,7 +105,7 @@ export function createMessageHandler({
     return /[\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/.test(text);
   }
 
-  async function enqueueRequest({ pedido, origem, chatJid, sourceMessageId, remetente, remetenteId, originalText, mediaId = null }) {
+  async function enqueueRequest({ pedido, origem, chatJid, sourceMessageId, remetente, remetenteId, originalText, mediaId = null, mediaBuffer = null }) {
     const suspicious = isSuspicious(pedido) || hasSuspiciousChars(originalText);
     const suspicion = suspiciousReason(pedido) ?? (hasSuspiciousChars(originalText) ? 'caracteres invisíveis/bidi no texto' : null);
 
@@ -136,7 +136,11 @@ export function createMessageHandler({
         texto: item.texto,
         origem: item.origem,
         criado_em: item.criado_em,
-        ...(mediaId ? { media_id: mediaId, media_url: `${publicUrl || ''}/media/${mediaId}`.replace('//media', '/media') } : {}),
+        ...(mediaId ? {
+          media_id: mediaId,
+          media_url: `${publicUrl || ''}/media/${mediaId}`.replace('//media', '/media'),
+          ...(mediaBuffer && mediaBuffer.length <= 500_000 ? { media_base64: mediaBuffer.toString('base64') } : {}),
+        } : {}),
         ...(suspicion ? { suspeito: true, motivo_suspeicao: suspicion, pedido_original: originalText } : {}),
       },
     });
@@ -305,10 +309,6 @@ export function createMessageHandler({
     });
     if (!parsed) return { action: 'ignored', reason: 'no-mention' };
 
-    if (!parsed.pedido && ctx.mediaId && ctx.metaAi?.enabled) {
-      await respondWithAi({ message, chatJid: groupJid, text, mediaId: ctx.mediaId, mediaBuffer: ctx.mediaBuffer, mediaMime: ctx.mediaMime, metaAi: ctx.metaAi, gateway, safeSend });
-      return { action: 'ai-response', mediaId };
-    }
     if (!parsed.pedido) {
         await safeSend(groupJid, `o que você quer que eu busque? use: ${parsed.mencionado} <pedido>\n(ex.: ${parsed.mencionado} placa de vídeo RTX 3060 até R$ 1200)`);
       return { action: 'replied-empty' };
@@ -330,16 +330,7 @@ export function createMessageHandler({
       pedido = text.replace(re, ' ').replace(/\s+([,.;:!?])/g, '$1');
     }
     pedido = pedido.replace(/\s+/g, ' ').trim().replace(/^[,;:\-–—]+\s*/, '').trim();
-    if (!pedido && ctx.mediaId && ctx.metaAi?.enabled) {
-      // conversa casual com mídia: responde com IA
-      await respondWithAi({ message, chatJid: message.chatJid, text, mediaId: ctx.mediaId, mediaBuffer: ctx.mediaBuffer, mediaMime: ctx.mediaMime, metaAi: ctx.metaAi, gateway, safeSend });
-      return { action: 'ai-response', mediaId: ctx.mediaId };
-    }
     if (!pedido) {
-      if (ctx.metaAi?.enabled && text.trim()) {
-        await respondWithAi({ message, chatJid: message.chatJid, text, mediaId: ctx.mediaId, mediaBuffer: ctx.mediaBuffer, mediaMime: ctx.mediaMime, metaAi: ctx.metaAi, gateway, safeSend });
-        return { action: 'ai-response', mediaId };
-      }
       await safeSend(message.chatJid, 'o que você quer que eu busque? Envie o pedido ou use /ajuda.');
       return { action: 'replied-empty' };
     }
@@ -415,6 +406,7 @@ export function createMessageHandler({
       remetenteId: message.authorId ?? null,
       originalText: text,
       mediaId,
+      mediaBuffer,
     });
 
     return enq;

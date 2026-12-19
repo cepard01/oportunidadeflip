@@ -1,5 +1,10 @@
 import crypto from 'node:crypto';
 
+function parseImagens(raw) {
+  if (!raw) return [];
+  try { const v = JSON.parse(raw); return Array.isArray(v) ? v : []; } catch { return []; }
+}
+
 function toOffer(row) {
   if (!row) return null;
   return {
@@ -10,6 +15,7 @@ function toOffer(row) {
     fonte: row.fonte,
     local: row.local ?? null,
     descricao: row.descricao ?? null,
+    imagens: parseImagens(row.imagens),
     criado_em: row.criado_em,
     status: row.status,
     erro: row.erro ?? null,
@@ -23,8 +29,8 @@ function toOffer(row) {
 export function createOffersRepo(db, { now = () => new Date(), generateId = () => crypto.randomUUID() } = {}) {
   const stmts = {
     insert: db.prepare(`
-      INSERT INTO offers (id, titulo, preco, link, fonte, local, descricao, criado_em, status, erro, enviado_em)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO offers (id, titulo, preco, link, fonte, local, descricao, imagens, criado_em, status, erro, enviado_em)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `),
     updateSent: db.prepare(`
       UPDATE offers SET status = ?, erro = ?, enviado_em = ? WHERE id = ?
@@ -37,7 +43,7 @@ export function createOffersRepo(db, { now = () => new Date(), generateId = () =
   const iso = () => now().toISOString();
 
   return {
-    create({ titulo, preco = null, link = null, fonte, local = null, descricao = null, status = 'enviado', erro = null, enviadoEm = null }) {
+    create({ titulo, preco = null, link = null, fonte, local = null, descricao = null, imagens = null, status = 'enviado', erro = null, enviadoEm = null }) {
       const id = generateId();
       const criadoEm = iso();
       stmts.insert.run(
@@ -48,6 +54,7 @@ export function createOffersRepo(db, { now = () => new Date(), generateId = () =
         String(fonte),
         local == null ? null : String(local),
         descricao == null ? null : String(descricao),
+        Array.isArray(imagens) && imagens.length ? JSON.stringify(imagens) : null,
         criadoEm,
         status,
         erro,

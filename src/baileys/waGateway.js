@@ -402,13 +402,28 @@ export function createBaileysGateway({
       return { id: sent?.key?.id ?? null, status: 'sent' };
     },
 
+    async sendImage(jid, buffer, { caption = null, mimetype = 'image/jpeg' } = {}) {
+      if (!sock) throw new Error('WhatsApp não está conectado');
+      if (!jid) throw new Error('Destino do envio não definido');
+      const payload = { image: Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer), mimetype };
+      if (caption) payload.caption = caption;
+      const sent = await sock.sendMessage(jid, payload);
+      return { id: sent?.key?.id ?? null, status: 'sent' };
+    },
+
     async downloadMedia(rawMessage) {
       if (!sock) throw new Error('WhatsApp não está conectado');
-      const buffer = await downloadMediaMessage(rawMessage, 'buffer', {}, {
-        logger: { level: 'silent', child: () => ({}) },
-        reuploadRequest: sock.updateMediaMessage,
-      });
-      return Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
+      try {
+        const buffer = await downloadMediaMessage(rawMessage, 'buffer', {}, {
+          logger: { level: 'silent', child: () => ({}) },
+          reuploadRequest: sock.updateMediaMessage,
+        });
+        return Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
+      } catch (err) {
+        // Fallback sem reupload (alguns servidores de mídia exigem reupload; tenta direto).
+        const buffer = await downloadMediaMessage(rawMessage, 'buffer', {});
+        return Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
+      }
     },
 
     async requestPairingCode(phone) {
