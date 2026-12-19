@@ -235,8 +235,7 @@ export function createToolExecutor({ inbox, offers, events, eventsService, chatM
       const dest = detailed.chat ?? detailed.chat_jid;
       try {
         if (!gateway) throw new Error('Canal de envio não configurado');
-        await gateway.sendText(dest, texto);
-        await sendOfferImages(gateway, dest, validated);
+        await sendOfferWithImages(gateway, dest, texto, validated);
       } catch (err) {
         const saved = inbox.complete(item.id, texto);
         eventsService.emitFalhaEnvio({ kind: 'pedido', id: item.id, erro: err?.message ?? 'falha de envio' });
@@ -269,8 +268,7 @@ export function createToolExecutor({ inbox, offers, events, eventsService, chatM
       if (!chatJid) return fail('canal de envio não configurado');
       const texto = formatOffer(offer);
       try {
-        await gateway.sendText(chatJid, texto);
-        await sendOfferImages(gateway, chatJid, [offer]);
+        await sendOfferWithImages(gateway, chatJid, texto, [offer]);
       } catch (err) {
         const saved = offers.create({ ...offer, status: 'erro', erro: err?.message ?? 'falha de envio' });
         eventsService.emitFalhaEnvio({ kind: 'oferta', id: saved.id, erro: err?.message ?? 'falha de envio' });
@@ -324,20 +322,46 @@ async function fetchImageBuffer(url) {
   }
 }
 
-async function sendOfferImages(gateway, dest, offers) {
-  if (!gateway?.sendImage) return;
+async function sendOfferWithImages(gateway, dest, text, offers) {
+  if (!gateway?.sendImage) {
+    try { await gateway.sendText(dest, text); } catch {}
+    return;
+  }
+  // URLs únicas (evita duplicatas).
+  const seen = new Set();
   const urls = [];
   for (const o of offers || []) {
-    for (const u of (o.imagens || [])) urls.push(u);
+    for (const u of (o.imagens || [])) {
+      if (typeof u !== 'string') continue;
+      const key = u.trim();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      urls.push(key);
+    }
   }
-  if (urls.length === 0) return;
-  // Envia em sequência para formar álbum (grade) no WhatsApp.
-  for (const u of urls.slice(0, 10)) {
+  urls.splice(10);
+  if (urls.length === 0) {
+    try { await gateway.sendText(dest, text); } catch {}
+    return;
+  }
+  // Primeira foto leva o texto como legenda (foto anexada à mensagem).
+  const first = await fetchImageBuffer(urls[0]);
+  if (first) {
+    try {
+      await gateway.sendImage(dest, first.buffer, { caption: text, mimetype: first.mime });
+    } catch {
+      try { await gateway.sendText(dest, text); } catch {}
+    }
+  } else {
+    try { await gateway.sendText(dest, text); } catch {}
+  }
+  // Demais fotos em sequência (formam álbum/grade no WhatsApp).
+  for (const u of urls.slice(1)) {
     const img = await fetchImageBuffer(u);
     if (!img) continue;
     try {
       await gateway.sendImage(dest, img.buffer, { mimetype: img.mime });
-      await new Promise((r) => setTimeout(r, 300));
+      await new Promise((r) => setTimeout(r, 400));
     } catch {
       // ignora falha de imagem individual
     }
