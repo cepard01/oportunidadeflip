@@ -1,4 +1,4 @@
-import { DisconnectReason } from 'baileys';
+import { DisconnectReason, downloadMediaMessage } from 'baileys';
 import { isIgnorableMessage, toIncomingMessage } from './extract.js';
 
 const FATAL_STATUS = new Set([
@@ -400,6 +400,15 @@ export function createBaileysGateway({
       if (quoted) payload.quoted = quoted;
       const sent = await sock.sendMessage(jid, payload);
       return { id: sent?.key?.id ?? null, status: 'sent' };
+    },
+
+    async downloadMedia(rawMessage) {
+      if (!sock) throw new Error('WhatsApp não está conectado');
+      const buffer = await downloadMediaMessage(rawMessage, 'buffer', {}, {
+        logger: { level: 'silent', child: () => ({}) },
+        reuploadRequest: sock.updateMediaMessage,
+      });
+      return Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
     },
 
     async requestPairingCode(phone) {

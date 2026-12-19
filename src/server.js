@@ -9,10 +9,12 @@ import { createOffersRepo } from './db/offersRepo.js';
 import { createEventsRepo } from './db/eventsRepo.js';
 import { createApiKeysRepo } from './db/apiKeysRepo.js';
 import { createChatMap } from './db/chatMap.js';
+import { createMediaRepo } from './db/mediaRepo.js';
 import { createBaileysSocket } from './baileys/client.js';
 import { createBaileysGateway } from './baileys/waGateway.js';
 import { startWatchdog } from './baileys/watchdog.js';
 import { createMessageHandler } from './worker/handler.js';
+import { createMetaAiClient } from './ai/meta.js';
 import { createEventService, createEventDispatcher } from './worker/events.js';
 import { createSupabasePool, ensureSupabaseSchema, describeDatabaseUrl, connectionHint } from './db/supabase.js';
 import { createPgBlobStore } from './db/pgBlobStore.js';
@@ -69,8 +71,15 @@ async function main() {
   const events = createEventsRepo(db);
   const apiKeysRepo = createApiKeysRepo(db);
   const chatMap = createChatMap(db, { salt: config.mcp.publicUrl, logger });
+  const mediaRepo = createMediaRepo(db);
   const eventsService = createEventService({ events, offers, inbox, logger });
   const dispatcher = createEventDispatcher({ events, config, logger });
+  const metaAi = createMetaAiClient({
+    token: config.meta.token,
+    baseUrl: config.meta.baseUrl,
+    model: config.meta.model,
+    visionModel: config.meta.visionModel,
+  });
 
   const requeued = inbox.requeueProcessing();
   if (requeued > 0) logger.warn('itens presos em "processando" devolvidos para "novo"', { requeued });
@@ -99,11 +108,14 @@ async function main() {
 
   const runtime = { gateway: null };
   const handleIncoming = createMessageHandler({
-    gateway: { sendText: (...args) => runtime.gateway.sendText(...args) },
+    gateway: { sendText: (...args) => runtime.gateway.sendText(...args), downloadMedia: (...args) => runtime.gateway.downloadMedia(...args) },
     inbox,
     events,
     chatMap,
+    mediaRepo,
+    metaAi,
     logger,
+    publicUrl: config.mcp.publicUrl,
     groupJid: config.whatsapp.groupJid,
     ownerJid: config.whatsapp.ownerJid,
     mention: config.whatsapp.mention,
@@ -141,6 +153,7 @@ async function main() {
     eventsService,
     chatMap,
     apiKeysRepo,
+    mediaRepo,
     gateway,
     logger,
   });

@@ -8,6 +8,7 @@ import { createMcpRouter } from './mcp/router.js';
 import { createToolExecutor } from './mcp/tools.js';
 import { renderUiPage } from './mcp/ui.js';
 import { createPairPageRouter } from './routes/pairPage.js';
+import { createMediaRouter } from './routes/media.js';
 import { createApikeyPageRouter } from './routes/apikeyPage.js';
 
 /**
@@ -29,6 +30,7 @@ export function createApp({
   eventsService,
   chatMap,
   apiKeysRepo,
+  mediaRepo = null,
   gateway = null,
   logger,
   startedAt = Date.now(),
@@ -71,6 +73,7 @@ export function createApp({
   app.use('/webhook', createWebhookRouter({ config, gateway, logger }));
   app.use('/admin', createAdminRouter({ config, inbox, offers, events, apiKeysRepo, gateway, logger, startedAt }));
   app.use('/pair', createPairPageRouter({ config, gateway }));
+  app.use('/media', createMediaRouter({ mediaRepo, config }));
   app.use('/apikey', createApikeyPageRouter({ config }));
 
   if (config.mcp.enabled) {

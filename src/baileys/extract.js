@@ -87,6 +87,21 @@ export function extractMentionedJids(message) {
 }
 
 /**
+ * Retorna o tipo de mídia presente na mensagem (image/video/document) ou null.
+ */
+export function extractMediaType(message) {
+  const inner = unwrap(message);
+  if (!inner) return null;
+  const type = getContentType(inner);
+  if (type === 'imageMessage') return 'image';
+  if (type === 'videoMessage') return 'video';
+  if (type === 'documentMessage') return 'document';
+  if (type === 'audioMessage') return 'audio';
+  if (type === 'stickerMessage') return 'sticker';
+  return null;
+}
+
+/**
  * Converte um WAMessage do Baileys no formato interno "message" usado pelo handler.
  */
 export function toIncomingMessage(rawMessage) {
@@ -95,6 +110,7 @@ export function toIncomingMessage(rawMessage) {
   const participant = key.participant ?? key.remoteJid ?? null;
   const mentionedJid = extractMentionedJids(rawMessage?.message);
   const edit = isEditMessage(rawMessage);
+  const mediaType = extractMediaType(rawMessage?.message);
   return {
     id: extractOwnId(rawMessage),
     fromMe: key.fromMe === true,
@@ -107,5 +123,8 @@ export function toIncomingMessage(rawMessage) {
     text: text ?? '',
     mentionedJid,
     editOf: edit ? extractProtocolTargetId(rawMessage) : undefined,
+    mediaType,
+    hasMedia: Boolean(mediaType),
+    rawMessage,
   };
 }

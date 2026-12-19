@@ -18,6 +18,7 @@ function toItem(row) {
     status: row.status,
     resposta: row.resposta ?? '',
     respondido_em: row.respondido_em ?? null,
+    media_id: row.media_id ?? null,
     erro: row.erro ?? null,
   };
 }
@@ -28,6 +29,7 @@ function toAdminItem(row) {
     ...toItem(row),
     chat: row.chat_jid,
     chat_jid: row.chat_jid,
+    media_id: row.media_id ?? null,
     source_message_id: row.source_message_id,
     remetente: row.remetente ?? null,
     remetente_id: row.remetente_id ?? null,
@@ -43,8 +45,8 @@ function toAdminItem(row) {
 export function createInboxRepo(db, { now = () => new Date(), generateId = () => crypto.randomUUID() } = {}) {
   const stmts = {
     insert: db.prepare(`
-      INSERT INTO inbox (id, texto, origem, criado_em, status, resposta, chat_jid, source_message_id, remetente, remetente_id)
-      VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?)
+      INSERT INTO inbox (id, texto, origem, criado_em, status, resposta, chat_jid, source_message_id, remetente, remetente_id, media_id)
+      VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?)
       ON CONFLICT(chat_jid, source_message_id) DO NOTHING
     `),
     getById: db.prepare('SELECT * FROM inbox WHERE id = ?'),
@@ -76,7 +78,7 @@ export function createInboxRepo(db, { now = () => new Date(), generateId = () =>
      * Insere um pedido. Idempotente por (chat_jid, source_message_id):
      * se já existir, retorna created:false e o item existente.
      */
-    enqueue({ texto, origem, chatJid, sourceMessageId, remetente = null, remetenteId = null }) {
+    enqueue({ texto, origem, chatJid, sourceMessageId, remetente = null, remetenteId = null, mediaId = null }) {
       if (!texto || !String(texto).trim()) throw new Error('texto é obrigatório');
       if (!origem) throw new Error('origem é obrigatório');
       if (!chatJid) throw new Error('chatJid é obrigatório');
@@ -92,6 +94,7 @@ export function createInboxRepo(db, { now = () => new Date(), generateId = () =>
         source_message_id: sourceMessageId,
         remetente,
         remetente_id: remetenteId,
+        media_id: mediaId,
       };
 
       const result = stmts.insert.run(
@@ -104,6 +107,7 @@ export function createInboxRepo(db, { now = () => new Date(), generateId = () =>
         normalized.source_message_id,
         normalized.remetente,
         normalized.remetente_id,
+        normalized.media_id,
       );
 
       if (result.changes === 0) {

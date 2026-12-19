@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 // v2: `inbox` (pedidos), `offers` (ofertas enviadas pelo Muse) e `api_keys`.
 // O chat de destino nunca é exposto pela API pública: quem recebe é decidido aqui.
@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS inbox (
   remetente TEXT,
   remetente_id TEXT,
   ack_enviado_em TEXT,
+  media_id TEXT,
   UNIQUE (chat_jid, source_message_id)
 );
 
@@ -42,6 +43,17 @@ CREATE TABLE IF NOT EXISTS offers (
 
 CREATE INDEX IF NOT EXISTS offers_criado_idx ON offers (criado_em);
 CREATE INDEX IF NOT EXISTS offers_link_idx ON offers (link);
+
+CREATE TABLE IF NOT EXISTS media (
+  id TEXT PRIMARY KEY,
+  mime TEXT NOT NULL,
+  filename TEXT,
+  data BLOB NOT NULL,
+  size INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS media_created_idx ON media (created_at);
 
 CREATE TABLE IF NOT EXISTS api_keys (
   id TEXT PRIMARY KEY,
@@ -99,6 +111,13 @@ export function openDatabase(databasePath) {
     db.exec("UPDATE inbox SET origem = 'grupo' WHERE origem = 'whatsapp:grupo'");
   }
   db.exec(SCHEMA);
+  // Migração para bancos antigos: garante coluna media_id.
+  try {
+    const cols = db.prepare('PRAGMA table_info(inbox)').all().map((c) => c.name);
+    if (!cols.includes('media_id')) {
+      db.exec('ALTER TABLE inbox ADD COLUMN media_id TEXT');
+    }
+  } catch { /* ignora */ }
   if (current < SCHEMA_VERSION) {
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   }
