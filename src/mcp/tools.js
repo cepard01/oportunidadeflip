@@ -167,7 +167,7 @@ export function createToolExecutor({ inbox, offers, events, eventsService, chatM
   async function waitForEvents({ after, types, limit, waitSeconds }) {
     const started = Date.now();
     const maxWait = Math.min(Math.max(Number(waitSeconds) || 0, 0), 25) * 1000;
-    const intervalMs = 500;
+    const intervalMs = 200;
     let list = events.listAfter(after, { types, limit });
     while (list.length === 0 && Date.now() - started < maxWait) {
       await sleep(Math.min(intervalMs, Math.max(maxWait - (Date.now() - started), 10)));

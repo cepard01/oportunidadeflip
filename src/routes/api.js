@@ -210,13 +210,13 @@ export function createApiRouter({ chatJid, inbox, offers, events, eventsService,
 
     // Long-poll incremental: espera chegar pelo menos um evento (ou timeout) e devolve a lista real.
     const started = Date.now();
-    const intervalMs = 500;
+    const intervalMs = 200;
     const check = () => {
       if (events.listAfter(after, { types, limit: 1 }).length > 0 || Date.now() - started >= waitMs) {
         respond();
         return;
       }
-      setTimeout(check, Math.min(intervalMs, Math.max(waitMs - (Date.now() - started), 10)));
+      setTimeout(check, Math.min(200, Math.max(waitMs - (Date.now() - started), 10)));
     };
     check();
   });

@@ -5,7 +5,7 @@ import { TOOL_DEFINITIONS } from './tools.js';
 const PROTOCOL_VERSION = '2025-03-26';
 const SERVER_INFO = { name: 'oportunidadeflip', version: '0.2.0' };
 const SSE_KEEPALIVE_MS = 25_000;
-const SSE_POLL_MS = 1000;
+const SSE_POLL_MS = 200;
 
 const INSTRUCTIONS =
   'Sistema de ofertas. Fluxo sugerido: 1) chame listar_eventos (sem wait_seconds) para ver o histórico e obter o último seq; '
