@@ -14,7 +14,6 @@ import { createBaileysSocket } from './baileys/client.js';
 import { createBaileysGateway } from './baileys/waGateway.js';
 import { startWatchdog } from './baileys/watchdog.js';
 import { createMessageHandler } from './worker/handler.js';
-import { createMetaAiClient } from './ai/meta.js';
 import { createEventService, createEventDispatcher } from './worker/events.js';
 import { createSupabasePool, ensureSupabaseSchema, describeDatabaseUrl, connectionHint } from './db/supabase.js';
 import { createPgBlobStore } from './db/pgBlobStore.js';
@@ -74,12 +73,6 @@ async function main() {
   const mediaRepo = createMediaRepo(db);
   const eventsService = createEventService({ events, offers, inbox, logger });
   const dispatcher = createEventDispatcher({ events, config, logger });
-  const metaAi = createMetaAiClient({
-    token: config.meta.token,
-    baseUrl: config.meta.baseUrl,
-    model: config.meta.model,
-    visionModel: config.meta.visionModel,
-  });
 
   const requeued = inbox.requeueProcessing();
   if (requeued > 0) logger.warn('itens presos em "processando" devolvidos para "novo"', { requeued });
@@ -113,7 +106,6 @@ async function main() {
     events,
     chatMap,
     mediaRepo,
-    metaAi,
     logger,
     publicUrl: config.mcp.publicUrl,
     groupJid: config.whatsapp.groupJid,

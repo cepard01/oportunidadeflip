@@ -26,10 +26,6 @@ const DEFAULTS = {
   MCP_ENABLED: 'true',
   MCP_API_KEY: '',
   MCP_PUBLIC_URL: '',
-  META_AI_TOKEN: '',
-  META_AI_MODEL: 'llama-3.3-70b-instruct',
-  META_AI_VISION_MODEL: 'llama-4-scout-17b-16e-instruct',
-  META_AI_BASE_URL: 'https://api.llama.com/v1',
   EVENT_WEBHOOK_URL: '',
   EVENT_WEBHOOK_TOKEN: '',
   EVENT_MAX_ATTEMPTS: '8',
@@ -151,12 +147,6 @@ export function loadConfig(env = process.env) {
       enabled: bool(env, 'MCP_ENABLED', true),
       staticKey: str(env, 'MCP_API_KEY'),
       publicUrl: mcpPublicUrl,
-    },
-    meta: {
-      token: str(env, 'META_AI_TOKEN'),
-      model: str(env, 'META_AI_MODEL', 'llama-3.3-70b-instruct'),
-      visionModel: str(env, 'META_AI_VISION_MODEL', 'llama-4-scout-17b-16e-instruct'),
-      baseUrl: (str(env, 'META_AI_BASE_URL', 'https://api.llama.com/v1') || 'https://api.llama.com/v1').replace(/\/+$/, ''),
     },
     supabase: {
       dbUrl: str(env, 'SUPABASE_DB_URL') || str(env, 'DATABASE_URL'),
