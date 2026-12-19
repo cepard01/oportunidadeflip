@@ -57,6 +57,16 @@ export function validateOffer(input = {}) {
     throw new OfferValidationError('link deve ser uma URL http(s) válida');
   }
 
+  const rawImgs = input.imagens ?? input.images ?? input.fotos ?? null;
+  const imagens = [];
+  if (Array.isArray(rawImgs)) {
+    for (const u of rawImgs) {
+      const v = cleanString(u, MAX.link);
+      if (v && isHttpUrl(v)) imagens.push(v);
+      if (imagens.length >= 10) break;
+    }
+  }
+
   return {
     titulo,
     preco: cleanString(input.preco ?? input.price, MAX.preco),
@@ -64,6 +74,7 @@ export function validateOffer(input = {}) {
     fonte,
     local: cleanString(input.local ?? input.location, MAX.local),
     descricao: cleanString(input.descricao ?? input.description, MAX.descricao),
+    imagens,
   };
 }
 
